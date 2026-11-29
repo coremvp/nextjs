@@ -1,0 +1,244 @@
+---
+title: Database
+description: PostgreSQL database with Supabase.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+import { File, Folder, Files } from 'fumadocs-ui/components/files';
+
+## Overview
+
+The database layer uses:
+
+- **PostgreSQL** via Supabase
+- **Supabase Client** for type-safe queries
+- **Supabase Migrations** for schema changes
+- **Row Level Security** for access control
+
+## Architecture
+
+<Files>
+  <Folder name="src" defaultOpen>
+    <Folder name="lib/supabase" defaultOpen>
+      <File name="client.ts" />
+      <File name="server.ts" />
+    </Folder>
+    <Folder name="types">
+      <File name="db.ts" />
+    </Folder>
+  </Folder>
+  <Folder name="supabase" defaultOpen>
+    <Folder name="migrations">
+      <File name="*.sql" />
+    </Folder>
+    <File name="config.toml" />
+  </Folder>
+</Files>
+
+## Supabase Clients
+
+### Server Client
+
+Use in Server Components, API routes, and server actions:
+
+```typescript title="src/lib/supabase/server.ts"
+import 'server-only';
+
+import { createServerClient } from '@supabase/ssr';
+import { cookies } from 'next/headers';
+import { Database } from '@/types/db';
+
+export async function createSupabaseServerClient() {
+  const cookieStore = await cookies();
+
+  return createServerClient<Database>(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+    {
+      cookies: {
+        getAll: () => cookieStore.getAll(),
+        setAll: (cookiesToSet) => {
+          cookiesToSet.forEach(({ name, value, options }) =>
+            cookieStore.set(name, value, options)
+          );
+        },
+      },
+    }
+  );
+}
+```
+
+### Browser Client
+
+Use in Client Components:
+
+```typescript title="src/lib/supabase/client.ts"
+import { createBrowserClient } from '@supabase/ssr';
+import { Database } from '@/types/db';
+
+export function createClient() {
+  return createBrowserClient<Database>(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!
+  );
+}
+```
+
+### Direct Postgres Client
+
+App tables use a direct Postgres connection through Drizzle:
+
+```typescript title="src/lib/db/database.ts"
+import { drizzle } from 'drizzle-orm/postgres-js';
+import postgres from 'postgres';
+
+const client = postgres(process.env.DATABASE_URL!, {
+  prepare: false,
+});
+
+export const db = drizzle(client);
+```
+
+<Callout type="info">
+Use Supabase for auth/session flows. Use Drizzle + `DATABASE_URL` for app-table reads and writes.
+</Callout>
+
+## Database Queries
+
+### Select
+
+```typescript
+const user = await db.query.users.findFirst({
+  where: (fields, { eq }) => eq(fields.id, userId),
+});
+
+const activeProducts = await db.query.products.findMany({
+  with: {
+    prices: true,
+  },
+  where: (fields, { eq }) => eq(fields.active, true),
+});
+```
+
+### Insert
+
+```typescript
+await db.insert(customers).values({
+  userId,
+  stripeCustomerId,
+});
+```
+
+### Update
+
+```typescript
+await db
+  .update(users)
+  .set({ fullName: 'New Name' })
+  .where(eq(users.id, userId));
+```
+
+### Delete
+
+```typescript
+await db.delete(customers).where(eq(customers.userId, userId));
+```
+
+## Relations (Joins)
+
+Query related tables with Drizzle relations:
+
+```typescript
+const subscription = await db.query.subscriptions.findFirst({
+  with: {
+    price: {
+      with: {
+        product: true,
+      },
+    },
+  },
+  where: (fields, { eq }) => eq(fields.userId, userId),
+});
+```
+
+## Migrations
+
+### Create a Migration
+
+Create a new SQL file in `supabase/migrations/`:
+
+```sql title="supabase/migrations/20240101_create_posts.sql"
+CREATE TABLE posts (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  content TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Enable RLS
+ALTER TABLE posts ENABLE ROW LEVEL SECURITY;
+
+-- Policy: users can only see their own posts
+CREATE POLICY "Users can view own posts"
+  ON posts FOR SELECT
+  TO authenticated
+  USING (auth.uid() = user_id);
+```
+
+### Apply Migrations
+
+```bash
+# Reset database (applies all migrations)
+bunx supabase db reset
+
+# Push to production
+bunx supabase db push
+```
+
+## Type Generation
+
+Generate TypeScript types from your database schema:
+
+```bash
+bunx supabase gen types typescript --local > src/types/db.ts
+```
+
+This creates type-safe interfaces for all tables:
+
+```typescript
+import { Database } from '@/types/db';
+
+type User = Database['public']['Tables']['users']['Row'];
+type NewUser = Database['public']['Tables']['users']['Insert'];
+```
+
+## Row Level Security
+
+All tables should have RLS enabled. Common patterns:
+
+```sql
+-- Users can only read their own data
+CREATE POLICY "Users can view own data"
+  ON users FOR SELECT
+  TO authenticated
+  USING (auth.uid() = id);
+
+-- Users can update their own data
+CREATE POLICY "Users can update own data"
+  ON users FOR UPDATE
+  TO authenticated
+  USING (auth.uid() = id);
+
+-- Anyone can read public data
+CREATE POLICY "Public read access"
+  ON posts FOR SELECT
+  TO anon
+  USING (is_public = true);
+```
+
+## Related
+
+- [Project Structure](/docs/getting-started/project-structure) - Where files live
+- [Environment Variables](/docs/reference/env-vars) - Database URL config
+- [Authentication](/docs/features/authentication) - User management

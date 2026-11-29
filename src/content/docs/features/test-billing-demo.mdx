@@ -1,0 +1,14 @@
+---
+title: Test the Billing Demo
+description: Try a public test checkout and check the resulting account access.
+---
+
+Try [lifetime pricing](https://nextjs.coremvp.com/pricing) or [subscription pricing](https://nextjs.coremvp.com/pricing/subscription). Open **Test payment details**, choose Stripe test mode or Polar sandbox, and select a plan. Lifetime checkout accepts a signed-in buyer or a guest; subscriptions require sign-in.
+
+Sign up and check out with an email address you can open. The purchase confirmation arrives at that address after payment, and a guest lifetime buyer sets up their account from it.
+
+Use card `4242 4242 4242 4242`, any future expiry, and any three-digit CVC. If requested, enter a test address such as `123 Test Street, San Francisco, CA 94102, United States`. No real money is charged. Do not use a real payment card.
+
+After checkout, open [Billing](https://nextjs.coremvp.com/dashboard/billing) and the [protected example](https://nextjs.coremvp.com/docs/customization/premium-example). A guest lifetime buyer must use the application purchase confirmation's account-setup link and sign in first. A new signup may also require email confirmation. Polar limits its own sandbox customer emails to organization members and their aliases; this does not restrict the application's account emails.
+
+For the complete walkthrough, expected results, email distinctions and troubleshooting, read [Test the Billing Demo](https://coremvp.com/en/docs/billing/test-demo). To test your own app, follow [Payments](/docs/features/payments) or [Polar Billing](/docs/features/polar). Local end-to-end tests and the hosted Stripe-only automated billing suites test your configured app separately from this manual public demo.

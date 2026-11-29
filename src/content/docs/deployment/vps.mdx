@@ -1,0 +1,281 @@
+---
+title: VPS Deployment
+description: Self-hosted deployment on a VPS.
+---
+
+Self-host recipe. Not covered by the coremvp.com deployment guide.
+
+import { Steps, Step } from 'fumadocs-ui/components/steps';
+import { Callout } from 'fumadocs-ui/components/callout';
+
+## Overview
+
+Deploy to a Virtual Private Server (VPS) for full control and predictable costs.
+
+## Recommended Providers
+
+| Provider | Starting Price | Notes |
+|----------|---------------|-------|
+| Hetzner | $4/mo | Best value, EU/US locations |
+| DigitalOcean | $6/mo | Simple, good docs |
+| Linode | $5/mo | Reliable, good support |
+| Vultr | $5/mo | Many locations |
+
+## Server Requirements
+
+- 2 GB RAM minimum (4 GB recommended)
+- 2 vCPU
+- 40 GB SSD
+- Ubuntu 22.04 LTS
+
+## Server Setup
+
+<Steps>
+<Step>
+### Initial Setup
+
+```bash
+# Update system
+sudo apt update && sudo apt upgrade -y
+
+# Install Docker
+curl -fsSL https://get.docker.com | sh
+sudo usermod -aG docker $USER
+
+# Log out and back in for docker group to take effect
+```
+</Step>
+
+<Step>
+### Clone Repository
+
+```bash
+git clone https://github.com/your-org/your-repo.git
+cd your-repo
+```
+</Step>
+
+<Step>
+### Configure Environment
+
+Follow [Docker Deployment's environment steps](/docs/deployment/docker#save-public-build-settings)
+to save public values in `.env.build` and server secrets in `.env.runtime`.
+Use that guide's Dockerfile, `.dockerignore`, and Compose configuration. The
+public values must be present before the image is built. Add Stripe mode and
+catalog IDs only when using Stripe. For Polar, follow the linked provider setup
+and save its server-only settings in `.env.runtime`.
+</Step>
+
+<Step>
+### Build and Start
+
+```bash
+docker compose up -d --build
+```
+
+The app runs on port 3000.
+</Step>
+
+<Step>
+### Setup Nginx
+
+```bash
+sudo apt install nginx
+sudo nano /etc/nginx/sites-available/myapp
+```
+
+Paste the Nginx configuration below.
+
+```bash
+sudo ln -s /etc/nginx/sites-available/myapp /etc/nginx/sites-enabled/
+sudo nginx -t
+sudo systemctl reload nginx
+```
+</Step>
+
+<Step>
+### Enable SSL
+
+```bash
+sudo apt install certbot python3-certbot-nginx
+sudo certbot --nginx -d yourdomain.com
+```
+</Step>
+</Steps>
+
+## Nginx Configuration
+
+```nginx title="/etc/nginx/sites-available/myapp"
+server {
+    listen 80;
+    server_name yourdomain.com;
+    return 301 https://$server_name$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name yourdomain.com;
+
+    ssl_certificate /etc/letsencrypt/live/yourdomain.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/yourdomain.com/privkey.pem;
+
+    location / {
+        proxy_pass http://localhost:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection 'upgrade';
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_cache_bypass $http_upgrade;
+    }
+}
+```
+
+## Firewall
+
+```bash
+sudo ufw allow OpenSSH
+sudo ufw allow 'Nginx Full'
+sudo ufw enable
+```
+
+## Updating the App
+
+Pull latest code and rebuild:
+
+```bash
+cd your-repo
+git pull
+docker compose up -d --build
+```
+
+## Non-Docker Deployment
+
+If you prefer not to use Docker:
+
+<Steps>
+<Step>
+### Install Node.js
+
+```bash
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt install -y nodejs
+node --version
+```
+
+Continue only with Node.js 22.23.4 or later on the 22.x line. Node.js 20 is
+end of life and does not receive these security fixes.
+</Step>
+
+<Step>
+### Install Bun (Optional)
+
+```bash
+curl -fsSL https://bun.sh/install | bash
+```
+</Step>
+
+<Step>
+### Install Dependencies and Build
+
+```bash
+cd your-repo
+npm install
+npm run build
+```
+</Step>
+
+<Step>
+### Use PM2 for Process Management
+
+```bash
+npm install -g pm2
+pm2 start npm --name "nextjs" -- start
+pm2 save
+pm2 startup
+```
+</Step>
+</Steps>
+
+## Monitoring
+
+### Check Status
+
+```bash
+docker compose ps
+docker compose logs -f
+```
+
+### Health Check
+
+```bash
+curl http://localhost:3000/api/health
+```
+
+### System Resources
+
+```bash
+htop
+df -h
+```
+
+## Auto-Updates with Watchtower
+
+Add to your `docker-compose.yml`:
+
+```yaml
+services:
+  watchtower:
+    image: containrrr/watchtower
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: --interval 300
+```
+
+This checks for new images every 5 minutes.
+
+## Backups
+
+<Callout type="info">
+Database backups are handled by Supabase. Ensure you have backups enabled in your Supabase project.
+</Callout>
+
+For application code, use Git. For user uploads (if any), set up S3 or similar storage with backup policies.
+
+## Troubleshooting
+
+### Container won't start
+
+```bash
+docker compose logs
+```
+
+### SSL Certificate Issues
+
+```bash
+sudo certbot renew --dry-run
+```
+
+### High Memory Usage
+
+Check container memory:
+
+```bash
+docker stats
+```
+
+Consider adding swap:
+
+```bash
+sudo fallocate -l 2G /swapfile
+sudo chmod 600 /swapfile
+sudo mkswap /swapfile
+sudo swapon /swapfile
+```
+
+## Related
+
+- [Docker](/docs/deployment/docker) - Container configuration
+- [Environment Variables](https://coremvp.com/en/docs/deployment/environment-variables) - Configuration
